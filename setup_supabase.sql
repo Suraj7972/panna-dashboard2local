@@ -1,0 +1,15 @@
+CREATE TABLE market_data (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  market TEXT NOT NULL,
+  date TEXT NOT NULL,
+  op INTEGER NOT NULL,
+  cp INTEGER NOT NULL,
+  jd INTEGER,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(market, date)
+);
+
+ALTER TABLE market_data ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Allow all" ON market_data
+  FOR ALL USING (true) WITH CHECK (true);

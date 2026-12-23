@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panna Prediction Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0a0a1a;color:#e0e0e0;min-height:100vh}
+.header{background:linear-gradient(135deg,#1a1a3e,#2d1b69);padding:15px 20px;text-align:center;border-bottom:2px solid #6c5ce7}
+.header h1{font-size:1.5em;color:#a29bfe;margin-bottom:5px}
+.header p{font-size:0.85em;color:#74b9ff;opacity:0.8}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;padding:10px;background:#111;justify-content:center}
+.tab{padding:8px 16px;background:#1a1a2e;border:1px solid #333;border-radius:6px;cursor:pointer;font-size:0.85em;color:#aaa;transition:all 0.2s}
+.tab:hover{background:#2a2a4e;color:#fff}
+.tab.active{background:#6c5ce7;color:#fff;border-color:#6c5ce7}
+.content{padding:15px;max-width:1400px;margin:0 auto}
+.card{background:#1a1a2e;border-radius:10px;border:1px solid #333;padding:15px;margin-bottom:15px}
+.card h3{color:#a29bfe;margin-bottom:10px;font-size:1.1em}
+select,input,button{background:#2a2a4e;color:#e0e0e0;border:1px solid #444;padding:8px 12px;border-radius:6px;font-size:0.9em}
+select:focus,input:focus{border-color:#6c5ce7;outline:none}
+button{background:#6c5ce7;border-color:#6c5ce7;cursor:pointer;font-weight:bold}
+button:hover{background:#7d6ee7}
+table{width:100%;border-collapse:collapse;font-size:0.85em}
+th{background:#2a2a4e;color:#a29bfe;padding:8px;text-align:left;position:sticky;top:0}
+td{padding:6px 8px;border-bottom:1px solid #222}
+tr:hover{background:#1e1e3e}
+.hit{color:#00e676;font-weight:bold}
+.miss{color:#ff5252;opacity:0.7}
+.panna-grid{display:flex;flex-wrap:wrap;gap:4px}
+.panna-chip{display:inline-block;padding:3px 7px;border-radius:4px;font-size:0.8em;font-family:monospace}
+.sp-chip{background:#1b5e20;color:#a5d6a7}
+.dp-chip{background:#b71c1c;color:#ef9a9a}
+.tr-chip{background:#e65100;color:#ffcc80}
+.stat-box{display:inline-block;padding:10px 20px;background:#2a2a4e;border-radius:8px;margin:5px;text-align:center}
+.stat-box .val{font-size:1.5em;font-weight:bold;color:#a29bfe}
+.stat-box .lbl{font-size:0.75em;color:#888;margin-top:3px}
+.bar{height:18px;border-radius:3px;display:inline-block;min-width:2px}
+.bar-op{background:linear-gradient(90deg,#6c5ce7,#a29bfe)}
+.bar-cp{background:linear-gradient(90deg,#00b894,#55efc4)}
+.bar-op75{background:linear-gradient(90deg,#fd79a8,#fab1a0)}
+.bar-cp75{background:linear-gradient(90deg,#fdcb6e,#ffeaa7)}
+.legend{display:flex;gap:15px;margin:10px 0;flex-wrap:wrap}
+.legend span{display:flex;align-items:center;gap:5px;font-size:0.8em}
+.legend .dot{width:12px;height:12px;border-radius:3px;display:inline-block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+@media(max-width:768px){.grid2{grid-template-columns:1fr}.tabs{gap:2px}.tab{padding:6px 10px;font-size:0.75em}}
+.month-table td,.month-table th{text-align:center;padding:5px}
+.heatcell{padding:4px 8px;border-radius:4px;text-align:center;font-weight:bold;font-size:0.85em}
+#dataInputArea textarea{width:100%;background:#2a2a4e;color:#e0e0e0;border:1px solid #444;border-radius:6px;padding:10px;font-family:monospace;font-size:0.85em}
+.status-msg{padding:10px;border-radius:6px;margin:10px 0;font-size:0.9em}
+.status-ok{background:#1b5e20;color:#a5d6a7}
+.status-err{background:#b71c1c;color:#ef9a9a}
+.status-info{background:#0d47a1;color:#90caf9}
+</style>
+</head>
+<body>
+
+<div class="header">
+<h1>Panna Prediction Dashboard</h1>
+<p>14 Markets | 220 Valid Pannas (SP+DP+Triple) | Top 50 + Top 75</p>
+</div>
+
+<div class="tabs" id="mainTabs">
+<div class="tab active" onclick="showTab('predictions')">Predictions</div>
+<div class="tab" onclick="showTab('opcp')">OP-CP Input</div>
+<div class="tab" onclick="showTab('backtest')">Backtest</div>
+<div class="tab" onclick="showTab('daybyday')">Day-by-Day</div>
+<div class="tab" onclick="showTab('datainput')">Data Input</div>
+</div>
+
+<div class="content" id="mainContent"></div>
+
+<script>
+// DATA PLACEHOLDER - will be replaced
+</script>
+<script src="v21_all.js"></script>
+<script>
+// ===== SUPABASE CONFIGURATION =====
+// Replace these with your Supabase project credentials
+const SUPABASE_URL = 'YOUR_SUPABASE_URL';  // e.g. https://xxxx.supabase.co
+const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+
+let supabase = null;
+let supabaseReady = false;
+let supabaseData = {}; // {market: [{date, op, cp, jd}, ...]}
+
+function initSupabase(){
+  if(SUPABASE_URL === 'YOUR_SUPABASE_URL' || SUPABASE_ANON_KEY === 'YOUR_SUPABASE_ANON_KEY'){
+    console.warn('Supabase not configured — using localStorage fallback');
+    return false;
+  }
+  try {
+    supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    supabaseReady = true;
+    console.log('Supabase connected');
+    return true;
+  } catch(e){
+    console.error('Supabase init failed:', e);
+    return false;
+  }
+}
+
+async function loadFromSupabase(){
+  if(!supabaseReady) return loadFromLocalStorage();
+  try {
+    const {data, error} = await supabase
+      .from('market_data')
+      .select('*')
+      .order('date', {ascending: true});
+    if(error) throw error;
+
+    supabaseData = {};
+    MARKETS.forEach(m => supabaseData[m] = []);
+
+    data.forEach(row => {
+      const m = row.market;
+      if(!supabaseData[m]) supabaseData[m] = [];
+      supabaseData[m].push({
+        date: row.date,
+        op: normalize(row.op),
+        cp: normalize(row.cp),
+        jd: row.jd || null
+      });
+    });
+
+    // Also sync to localStorage as backup
+    MARKETS.forEach(m => {
+      if(supabaseData[m] && supabaseData[m].length > 0){
+        localStorage.setItem('pannaNewData_'+m, JSON.stringify(supabaseData[m]));
+      }
+    });
+
+    console.log('Loaded', data.length, 'entries from Supabase');
+    return true;
+  } catch(e){
+    console.error('Supabase load failed, using localStorage:', e);
+    return loadFromLocalStorage();
+  }
+}
+
+function loadFromLocalStorage(){
+  MARKETS.forEach(m => {
+    try {
+      supabaseData[m] = JSON.parse(localStorage.getItem('pannaNewData_'+m) || '[]');
+    } catch(e){ supabaseData[m] = []; }
+  });
+  return true;
+}
+
+function getNewData(market){
+  return supabaseData[market] || [];
+}
+
+async function saveNewEntry(market, entry){
+  // Always update in-memory
+  if(!supabaseData[market]) supabaseData[market] = [];
+  const idx = supabaseData[market].findIndex(r => r.date === entry.date);
+  if(idx >= 0) supabaseData[market].splice(idx, 1);
+  supabaseData[market].push(entry);
+  supabaseData[market].sort((a,b) => a.date.localeCompare(b.date));
+
+  // Save to localStorage as backup
+  localStorage.setItem('pannaNewData_'+market, JSON.stringify(supabaseData[market]));
+
+  // Save to Supabase if connected
+  if(supabaseReady){
+    try {
+      // Upsert: delete existing entry for same market+date, then insert
+      await supabase
+        .from('market_data')
+        .delete()
+        .eq('market', market)
+        .eq('date', entry.date);
+
+      const {error} = await supabase
+        .from('market_data')
+        .insert({
+          market: market,
+          date: entry.date,
+          op: entry.op,
+          cp: entry.cp,
+          jd: entry.jd
+        });
+      if(error) throw error;
+    } catch(e){
+      console.error('Supabase save failed (localStorage backup used):', e);
+    }
+  }
+}
+
+async function removeEntry(market, date){
+  if(!supabaseData[market]) return;
+  const idx = supabaseData[market].findIndex(r => r.date === date);
+  if(idx >= 0) supabaseData[market].splice(idx, 1);
+  localStorage.setItem('pannaNewData_'+market, JSON.stringify(supabaseData[market]));
+
+  if(supabaseReady){
+    try {
+      await supabase
+        .from('market_data')
+        .delete()
+        .eq('market', market)
+        .eq('date', date);
+    } catch(e){
+      console.error('Supabase delete failed:', e);
+    }
+  }
+}
+
+async function clearAllEntries(){
+  MARKETS.forEach(m => {
+    supabaseData[m] = [];
+    localStorage.removeItem('pannaNewData_'+m);
+    localStorage.removeItem('pannaRecalc_'+m);
+    localStorage.removeItem('pannaNewBt_'+m);
+    localStorage.removeItem('pannaNewStats_'+m);
+  });
+
+  if(supabaseReady){
+    try {
+      await supabase.from('market_data').delete().neq('id', 0);
+    } catch(e){
+      console.error('Supabase clear failed:', e);
+    }
+  }
+}
+
+// ===== END SUPABASE =====
+
+const VALID = VALID_PANNAS;
+const D = V21_DATA;
+const MARKETS = Object.keys(D).sort();
+
+function pdig(p){const s=String(p).padStart(3,'0');return(+s[0]+ +s[1]+ +s[2])%10}
+function isSP(p){const s=String(p).padStart(3,'0');return s[0]!==s[1]&&s[1]!==s[2]&&s[0]!==s[2]}
+function pannaType(p){const s=String(p).padStart(3,'0');if(s[0]===s[1]&&s[1]===s[2])return'triple';return isSP(p)?'sp':'dp'}
+function sortPanna(p){return parseInt(String(p).padStart(3,'0').split('').sort().join(''))}
+function fmt(p){return String(p).padStart(3,'0')}
+function chip(p){const t=pannaType(p);const cls=t==='sp'?'sp-chip':t==='dp'?'dp-chip':'tr-chip';return `<span class="panna-chip ${cls}">${fmt(p)}</span>`}
+function pct(n,t){return t?Math.round(n/t*1000)/10:0}
+function heatColor(val,max){
+  if(!max)return'#2a2a4e';
+  const r=val/max;
+  if(r>=0.7)return'#1b5e20';
+  if(r>=0.5)return'#33691e';
+  if(r>=0.3)return'#827717';
+  if(r>=0.1)return'#bf360c';
+  return'#b71c1c';
+}
+
+const SP_SET = new Set(VALID.filter(p=>pannaType(p)==='sp'));
+const DP_SET = new Set(VALID.filter(p=>pannaType(p)==='dp'));
+const TR_SET = new Set(VALID.filter(p=>pannaType(p)==='triple'));
+const PDIG_MAP = {};
+VALID.forEach(p=>PDIG_MAP[p]=pdig(p));
+const DIG_PANNAS = {};
+for(let d=0;d<10;d++) DIG_PANNAS[d]=[];
+VALID.forEach(p=>DIG_PANNAS[PDIG_MAP[p]].push(p));
+
+function normalize(p){ return PERM_MAP[String(p)] || p; }
+
+function score_engine(rows, idx, slot, weights, nh, dh, sp_m, dp_m, tr_m, windows){
+  if(!windows) windows = {short:10, med:30, long:60, full:90};
+
+  const ws=windows.short, wm=windows.med, wl=windows.long, wf=windows.full;
+  const i_s=Math.max(0,idx-ws), i_m=Math.max(0,idx-wm), i_l=Math.max(0,idx-wl), i_f=Math.max(0,idx-wf);
+  const n_s=Math.max(idx-i_s,1), n_m=Math.max(idx-i_m,1), n_l=Math.max(idx-i_l,1), n_f=Math.max(idx-i_f,1);
+
+  const fc_s={}, fc_m={}, fc_l={};
+  for(let j=i_s;j<idx;j++) fc_s[nh[j]]=(fc_s[nh[j]]||0)+1;
+  for(let j=i_m;j<idx;j++) fc_m[nh[j]]=(fc_m[nh[j]]||0)+1;
+  for(let j=i_l;j<idx;j++) fc_l[nh[j]]=(fc_l[nh[j]]||0)+1;
+
+  const wd = rows[idx].wd;
+  const wp = [];
+  for(let j=i_f;j<idx;j++) if(rows[j].wd===wd) wp.push(nh[j]);
+  const fw={};
+  wp.forEach(p=>fw[p]=(fw[p]||0)+1);
+  const nw=Math.max(wp.length,1);
+
+  const ls={};
+  for(let j=idx-1;j>=i_f&&j>=0;j--){
+    const p=nh[j];
+    if(!(p in ls)) ls[p]=idx-j;
+  }
+
+  const l1 = idx>0 ? dh[idx-1] : -1;
+  const l2 = idx>1 ? dh[idx-2] : -1;
+  const dc={}, dt={};
+  for(let j=i_f;j<idx-1;j++){
+    const key=dh[j]+','+dh[j+1];
+    dc[key]=(dc[key]||0)+1;
+    dt[dh[j]]=(dt[dh[j]]||0)+1;
+  }
+
+  const tc={};
+  let tt=0, d2_v=-1, d1_v=-1;
+  if(idx>1){
+    d2_v=dh[idx-2]; d1_v=dh[idx-1];
+    for(let j=i_f+2;j<idx;j++){
+      const key=dh[j-2]+','+dh[j-1]+','+dh[j];
+      tc[key]=(tc[key]||0)+1;
+      tt++;
+    }
+  }
+  tt=Math.max(tt,1);
+
+  const sk={};
+  for(let dig=0;dig<10;dig++){
+    let s=0;
+    for(let j=idx-1;j>=Math.max(idx-10,0)&&j>=0;j--){
+      if(dh[j]===dig) s++; else break;
+    }
+    sk[dig]=s;
+  }
+
+  const gw={};
+  for(let j=i_l;j<idx;j++){
+    const decay=Math.exp(-(idx-j)/wl*2);
+    gw[nh[j]]=(gw[nh[j]]||0)+decay;
+  }
+  let max_gw=0;
+  for(const k in gw) if(gw[k]>max_gw) max_gw=gw[k];
+  if(!max_gw) max_gw=1;
+
+  const ot = slot==='op' ? 'cp' : 'op';
+  const ct={}, cto={};
+  let cld=-1;
+  if(idx>0){
+    cld = pdig(rows[idx-1][ot]);
+    if(slot==='cp'){
+      for(let j=i_f;j<idx;j++){
+        const a=pdig(rows[j].op), b=pdig(rows[j].cp);
+        const key=a+','+b;
+        ct[key]=(ct[key]||0)+1;
+        cto[a]=(cto[a]||0)+1;
+      }
+    } else {
+      for(let j=i_f;j<idx-1;j++){
+        const a=pdig(rows[j].cp), b=pdig(rows[j+1].op);
+        const key=a+','+b;
+        ct[key]=(ct[key]||0)+1;
+        cto[a]=(cto[a]||0)+1;
+      }
+    }
+  }
+
+  const pc=[{},{},{}];
+  for(let j=i_l;j<idx;j++){
+    const s=String(nh[j]).padStart(3,'0');
+    for(let pos=0;pos<3;pos++){
+      const d=parseInt(s[pos]);
+      pc[pos][d]=(pc[pos][d]||0)+1;
+    }
+  }
+  const mp=Math.max(n_l,1);
+
+  const expected_freq = n_f / 220.0;
+
+  const p_cond={}, p_cond_total={};
+  for(let j=i_f;j<idx-1;j++){
+    const key=nh[j]+','+nh[j+1];
+    p_cond[key]=(p_cond[key]||0)+1;
+    p_cond_total[nh[j]]=(p_cond_total[nh[j]]||0)+1;
+  }
+  const last_panna = idx>0 ? nh[idx-1] : -1;
+
+  const pair_freq={};
+  for(let j=i_l;j<idx;j++){
+    const s=String(nh[j]).padStart(3,'0');
+    const d0=parseInt(s[0]), d1=parseInt(s[1]), d2=parseInt(s[2]);
+    const k1=Math.min(d0,d1)+','+Math.max(d0,d1);
+    const k2=Math.min(d0,d2)+','+Math.max(d0,d2);
+    const k3=Math.min(d1,d2)+','+Math.max(d1,d2);
+    pair_freq[k1]=(pair_freq[k1]||0)+1;
+    pair_freq[k2]=(pair_freq[k2]||0)+1;
+    pair_freq[k3]=(pair_freq[k3]||0)+1;
+  }
+  let max_pair=0;
+  for(const k in pair_freq) if(pair_freq[k]>max_pair) max_pair=pair_freq[k];
+  if(!max_pair) max_pair=1;
+
+  const res=[];
+  for(const p of VALID){
+    const d=PDIG_MAP[p];
+    const s3=String(p).padStart(3,'0');
+    const d0=parseInt(s3[0]), d1=parseInt(s3[1]), d2=parseInt(s3[2]);
+
+    const gap=ls[p]!==undefined?ls[p]:wf;
+    let overdue=gap/Math.max(expected_freq*2,1);
+    overdue=Math.min(overdue,3.0);
+
+    const sg=[
+      (fc_s[p]||0)/n_s,
+      (fc_l[p]||0)/n_l,
+      p in ls ? ls[p]/wf : 0.5,
+      d===l1?1:0,
+      d===l2?1:0,
+      (fw[p]||0)/nw,
+      idx>0?(dc[l1+','+d]||0)/Math.max(dt[l1]||0,1):0.1,
+      (idx>0&&nh[idx-1]===p)?1:0,
+      idx>1?(tc[d2_v+','+d1_v+','+d]||0)/tt:0,
+      (sk[d]||0)/5,
+      (gw[p]||0)/Math.max(max_gw,0.001),
+      idx>0?(ct[cld+','+d]||0)/Math.max(cto[cld]||0,1):0,
+      ((pc[0][parseInt(s3[0])]||0)+(pc[1][parseInt(s3[1])]||0)+(pc[2][parseInt(s3[2])]||0))/Math.max(mp*3,1),
+      (fc_m[p]||0)/n_m,
+      overdue/3.0,
+      idx>0?(p_cond[last_panna+','+p]||0)/Math.max(p_cond_total[last_panna]||0,1):0,
+      ((pair_freq[Math.min(d0,d1)+','+Math.max(d0,d1)]||0)+
+       (pair_freq[Math.min(d0,d2)+','+Math.max(d0,d2)]||0)+
+       (pair_freq[Math.min(d1,d2)+','+Math.max(d1,d2)]||0))/Math.max(max_pair*3,1),
+    ];
+
+    let sc=0;
+    for(let i=0;i<sg.length;i++) sc+=sg[i]*(weights[i]||0);
+
+    if(SP_SET.has(p)) sc*=sp_m;
+    else if(DP_SET.has(p)) sc*=dp_m;
+    else sc*=tr_m;
+
+    res.push([sc,p]);
+  }
+
+  res.sort((a,b)=>b[0]-a[0]);
+  return res;
+}
+
+// Build full row history for a market from bt data + localStorage new data
+function buildFullHistory(market){
+  const md = D[market];
+  if(!md) return null;
+
+  const btRows = md.bt.map(r=>({
+    d: r.d, wd: r.wd, op: normalize(r.aop), cp: normalize(r.acp), jd: r.ajd
+  }));
+
+  // Add any new data from Supabase/localStorage
+  let newData = getNewData(market);
+  newData.forEach(r=>{
+    if(!btRows.find(b=>b.d===r.date)){
+      const dt = new Date(r.date+'T12:00:00');
+      btRows.push({
+        d: r.date, wd: (dt.getDay()+6)%7,
+        op: normalize(r.op), cp: normalize(r.cp), jd: r.jd || 0
+      });
+    }
+  });
+
+  btRows.sort((a,b)=>a.d.localeCompare(b.d));
+  return { rows: btRows, newData: newData };
+}
+
+// Recalculate predictions AND update backtest for new data
+function recalcPredictions(market){
+  const history = buildFullHistory(market);
+  if(!history || history.rows.length < 10) return null;
+
+  const md = D[market];
+  const w = md.weights;
+  const opWeights = w.op, cpWeights = w.cp;
+  const opWin = w.op_win || {short:10, med:30, long:60, full:90};
+  const cpWin = w.cp_win || {short:10, med:30, long:60, full:90};
+
+  const allRows = history.rows;
+  const opH = allRows.map(r=>r.op);
+  const cpH = allRows.map(r=>r.cp);
+  const opDH = opH.map(p=>pdig(p));
+  const cpDH = cpH.map(p=>pdig(p));
+
+  // Find indices of new data points (not in original bt)
+  const originalDates = new Set(md.bt.map(r=>r.d));
+  const newEntryIndices = [];
+  allRows.forEach((r,i) => {
+    if(!originalDates.has(r.d)) newEntryIndices.push(i);
+  });
+
+  // Run backtest on new entries to get hit/miss
+  const newBtEntries = [];
+  let newO50=0, newC50=0, newO75=0, newC75=0;
+  const newMonthly = {};
+
+  newEntryIndices.forEach(idx => {
+    if(idx < 90) return; // Need 90 rows of history minimum
+    const r = allRows[idx];
+    const aop = r.op, acp = r.cp;
+
+    const opr = score_engine(allRows, idx, 'op', opWeights, opH, opDH, w.op_sp, w.op_dp, w.op_tr, opWin);
+    const cpr = score_engine(allRows, idx, 'cp', cpWeights, cpH, cpDH, w.cp_sp, w.cp_dp, w.cp_tr, cpWin);
+
+    const ot50 = new Set(opr.slice(0,50).map(x=>x[1]));
+    const ct50 = new Set(cpr.slice(0,50).map(x=>x[1]));
+    const ot75 = new Set(opr.slice(0,75).map(x=>x[1]));
+    const ct75 = new Set(cpr.slice(0,75).map(x=>x[1]));
+
+    const oh50 = ot50.has(aop), ch50 = ct50.has(acp);
+    const oh75 = ot75.has(aop), ch75 = ct75.has(acp);
+
+    if(oh50) newO50++;
+    if(ch50) newC50++;
+    if(oh75) newO75++;
+    if(ch75) newC75++;
+
+    const mo = r.d.slice(0,7);
+    if(!newMonthly[mo]) newMonthly[mo] = {o50:0,c50:0,o75:0,c75:0,n:0};
+    newMonthly[mo].n++;
+    if(oh50) newMonthly[mo].o50++;
+    if(ch50) newMonthly[mo].c50++;
+    if(oh75) newMonthly[mo].o75++;
+    if(ch75) newMonthly[mo].c75++;
+
+    newBtEntries.push({
+      d: r.d, wd: r.wd, aop: aop, acp: acp, ajd: r.jd,
+      oh50: oh50, ch50: ch50, oh75: oh75, ch75: ch75,
+      ot10: opr.slice(0,10).map(x=>x[1]), ct10: cpr.slice(0,10).map(x=>x[1])
+    });
+  });
+
+  // Now generate next-day prediction
+  const idx = allRows.length;
+  const lastDate = allRows[allRows.length-1].d;
+  const ld = new Date(lastDate+'T12:00:00');
+  ld.setDate(ld.getDate()+1);
+  const nextDate = ld.toISOString().slice(0,10);
+  const nextWd = (ld.getDay()+6)%7;
+
+  const nextRow = {d:nextDate, wd:nextWd, op:0, cp:0, jd:0};
+  const allRowsWithNext = [...allRows, nextRow];
+  const opHN = [...opH]; const cpHN = [...cpH];
+
+  const opRes = score_engine(allRowsWithNext, idx, 'op', opWeights, opHN, opDH, w.op_sp, w.op_dp, w.op_tr, opWin);
+  const cpRes = score_engine(allRowsWithNext, idx, 'cp', cpWeights, cpHN, cpDH, w.cp_sp, w.cp_dp, w.cp_tr, cpWin);
+
+  return {
+    date: nextDate,
+    lastDate: lastDate,
+    op10: opRes.slice(0,10).map(r=>r[1]),
+    op50: opRes.slice(0,50).map(r=>r[1]),
+    op75: opRes.slice(0,75).map(r=>r[1]),
+    cp10: cpRes.slice(0,10).map(r=>r[1]),
+    cp50: cpRes.slice(0,50).map(r=>r[1]),
+    cp75: cpRes.slice(0,75).map(r=>r[1]),
+    newBtEntries: newBtEntries,
+    newO50: newO50, newC50: newC50, newO75: newO75, newC75: newC75,
+    newMonthly: newMonthly
+  };
+}
+
+// TABS & RENDERING
+let currentTab='predictions';
+function showTab(t){
+  currentTab=t;
+  document.querySelectorAll('.tab').forEach((el,i)=>el.classList.toggle('active',
+    ['predictions','opcp','backtest','daybyday','datainput'][i]===t));
+  render();
+}
+
+function render(){
+  const c=document.getElementById('mainContent');
+  switch(currentTab){
+    case'predictions':c.innerHTML=renderPredictions();break;
+    case'opcp':c.innerHTML=renderOPCP();break;
+    case'backtest':c.innerHTML=renderBacktest();break;
+    case'daybyday':c.innerHTML=renderDayByDay();break;
+    case'datainput':c.innerHTML=renderDataInput();break;
+  }
+}
+
+function renderPredictions(){
+  let h='<div class="card"><h3>Select Market</h3>';
+  h+='<select id="predMarket" onchange="render()" style="width:100%;margin-bottom:10px">';
+  MARKETS.forEach(m=>h+=`<option value="${m}">${m}</option>`);
+  h+='</select></div>';
+
+  const sel=document.getElementById('predMarket');
+  const m=sel?sel.value:MARKETS[0];
+  const d=D[m];
+  if(!d)return h;
+
+  let n = d.next;
+  try {
+    const recalc = JSON.parse(localStorage.getItem('pannaRecalc_'+m) || 'null');
+    if(recalc) n = recalc;
+  } catch(e){}
+
+  h+=`<div class="card"><h3>${m} — Predictions for ${n.date}</h3>`;
+  h+=`<p style="color:#74b9ff;margin-bottom:10px">Last data: ${d.last_date} | Backtest: OP50=${d.stats.o50p}% CP50=${d.stats.c50p}% | OP75=${d.stats.o75p}% CP75=${d.stats.c75p}%</p>`;
+
+  h+=`<div class="grid2">`;
+  h+=`<div class="card" style="background:#111"><h3 style="color:#6c5ce7">OP Top 10</h3><div class="panna-grid">`;
+  n.op10.forEach(p=>h+=chip(p));
+  h+=`</div></div>`;
+  h+=`<div class="card" style="background:#111"><h3 style="color:#00b894">CP Top 10</h3><div class="panna-grid">`;
+  n.cp10.forEach(p=>h+=chip(p));
+  h+=`</div></div></div>`;
+
+  h+=`<div class="grid2">`;
+  h+=`<div class="card" style="background:#111"><h3>OP Top 50</h3><div class="panna-grid">`;
+  n.op50.forEach(p=>h+=chip(p));
+  h+=`</div></div>`;
+  h+=`<div class="card" style="background:#111"><h3>CP Top 50</h3><div class="panna-grid">`;
+  n.cp50.forEach(p=>h+=chip(p));
+  h+=`</div></div></div>`;
+
+  h+=`<div class="grid2">`;
+  h+=`<div class="card" style="background:#111"><h3>OP Top 75</h3><div class="panna-grid">`;
+  n.op75.forEach(p=>h+=chip(p));
+  h+=`</div></div>`;
+  h+=`<div class="card" style="background:#111"><h3>CP Top 75</h3><div class="panna-grid">`;
+  n.cp75.forEach(p=>h+=chip(p));
+  h+=`</div></div></div>`;
+
+  const opSP=n.op50.filter(p=>pannaType(p)==='sp').length;
+  const opDP=n.op50.filter(p=>pannaType(p)==='dp').length;
+  const opTR=n.op50.filter(p=>pannaType(p)==='triple').length;
+  const cpSP=n.cp50.filter(p=>pannaType(p)==='sp').length;
+  const cpDP=n.cp50.filter(p=>pannaType(p)==='dp').length;
+  const cpTR=n.cp50.filter(p=>pannaType(p)==='triple').length;
+  h+=`<div class="card"><h3>SP/DP/Triple Breakdown (Top 50)</h3>`;
+  h+=`<p>OP: <span class="sp-chip panna-chip">${opSP} SP</span> + <span class="dp-chip panna-chip">${opDP} DP</span> + <span class="tr-chip panna-chip">${opTR} Triple</span></p>`;
+  h+=`<p>CP: <span class="sp-chip panna-chip">${cpSP} SP</span> + <span class="dp-chip panna-chip">${cpDP} DP</span> + <span class="tr-chip panna-chip">${cpTR} Triple</span></p>`;
+
+  h+=`<h3 style="margin-top:10px">Digit Distribution (Top 50)</h3><table><tr><th>Digit</th>`;
+  for(let i=0;i<10;i++)h+=`<th>${i}</th>`;
+  h+=`</tr><tr><td>OP</td>`;
+  for(let i=0;i<10;i++){const c=n.op50.filter(p=>pdig(p)===i).length;h+=`<td>${c}</td>`}
+  h+=`</tr><tr><td>CP</td>`;
+  for(let i=0;i<10;i++){const c=n.cp50.filter(p=>pdig(p)===i).length;h+=`<td>${c}</td>`}
+  h+=`</tr></table></div>`;
+
+  const opDigits=new Set(n.op10.map(p=>pdig(p)));
+  const cpDigits=new Set(n.cp10.map(p=>pdig(p)));
+  const jodis=[];
+  opDigits.forEach(od=>cpDigits.forEach(cd=>jodis.push(od*10+cd)));
+  h+=`<div class="card"><h3>Likely Jodis (from Top 10 digits)</h3>`;
+  h+=`<div class="panna-grid">${jodis.map(j=>`<span class="panna-chip sp-chip">${String(j).padStart(2,'0')}</span>`).join('')}</div></div>`;
+
+  h+=`</div>`;
+  return h;
+}
+
+function renderOPCP(){
+  let h='<div class="card"><h3>OP to CP Conditional Prediction</h3>';
+  h+='<p style="color:#74b9ff;margin-bottom:10px">Enter today\'s Open Panna to get refined Close predictions</p>';
+  h+='<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">';
+  h+='<select id="opcpMarket" style="min-width:150px">';
+  MARKETS.forEach(m=>h+=`<option value="${m}">${m}</option>`);
+  h+='</select>';
+  h+='<input type="text" id="opcpInput" placeholder="Enter Open Panna (e.g. 467)" style="width:150px">';
+  h+='<button onclick="computeOPCP()">Get CP Predictions</button>';
+  h+='</div></div>';
+  h+='<div id="opcpResults"></div>';
+  return h;
+}
+
+function computeOPCP(){
+  const m=document.getElementById('opcpMarket').value;
+  const opVal=parseInt(document.getElementById('opcpInput').value);
+  if(isNaN(opVal)){document.getElementById('opcpResults').innerHTML='<div class="card" style="color:#ff5252">Enter a valid panna</div>';return}
+
+  const d=D[m];
+  if(!d)return;
+
+  const opDigit=pdig(opVal);
+  const sortedOP=sortPanna(opVal);
+
+  let h=`<div class="card"><h3>CP Predictions given OP = ${fmt(opVal)} (digit ${opDigit})</h3>`;
+  h+=`<p>Market: ${m} | Sorted: ${fmt(sortedOP)} | Type: ${isSP(sortedOP)?'SP':'DP'}</p>`;
+
+  h+=`<div style="margin-top:10px"><h3>Top 50 CP (base predictions)</h3>`;
+  h+=`<div class="panna-grid">${d.next.cp50.map(p=>chip(p)).join('')}</div></div>`;
+
+  h+=`<div style="margin-top:10px"><h3>Top 75 CP</h3>`;
+  h+=`<div class="panna-grid">${d.next.cp75.map(p=>chip(p)).join('')}</div></div>`;
+
+  const bt=getAllBt(m);
+  const matches=bt.filter(r=>pdig(r.aop)===opDigit).slice(-30);
+  if(matches.length>0){
+    h+=`<div style="margin-top:15px"><h3>Historical: When OP digit = ${opDigit} (last ${matches.length} occurrences)</h3>`;
+    h+=`<table><tr><th>Date</th><th>OP</th><th>CP</th><th>CP Digit</th><th>Jodi</th></tr>`;
+    matches.forEach(r=>{
+      h+=`<tr><td>${r.d}</td><td>${fmt(r.aop)}</td><td>${fmt(r.acp)}</td><td>${pdig(r.acp)}</td><td>${r.ajd}</td></tr>`;
+    });
+    h+=`</table>`;
+
+    const cpDigitCounts=Array(10).fill(0);
+    matches.forEach(r=>cpDigitCounts[pdig(r.acp)]++);
+    h+=`<h3 style="margin-top:10px">CP Digit Distribution (when OP digit=${opDigit})</h3><table><tr><th>CP Digit</th>`;
+    for(let i=0;i<10;i++)h+=`<th>${i}</th>`;
+    h+=`</tr><tr><td>Count</td>`;
+    for(let i=0;i<10;i++)h+=`<td>${cpDigitCounts[i]}</td>`;
+    h+=`</tr><tr><td>%</td>`;
+    for(let i=0;i<10;i++)h+=`<td>${pct(cpDigitCounts[i],matches.length)}%</td>`;
+    h+=`</tr></table>`;
+  }
+
+  h+=`</div></div>`;
+  document.getElementById('opcpResults').innerHTML=h;
+}
+
+// Get all bt entries: original + any recalculated new entries
+function getAllBt(market){
+  const original = D[market].bt.slice();
+  try {
+    const stored = JSON.parse(localStorage.getItem('pannaNewBt_'+market) || '[]');
+    if(stored.length){
+      const existingDates = new Set(original.map(r=>r.d));
+      stored.forEach(r => { if(!existingDates.has(r.d)) original.push(r); });
+      original.sort((a,b)=>a.d.localeCompare(b.d));
+    }
+  } catch(e){}
+  return original;
+}
+
+// Get updated stats (original + new)
+function getStats(market){
+  const base = {...D[market].stats};
+  try {
+    const extra = JSON.parse(localStorage.getItem('pannaNewStats_'+market) || 'null');
+    if(extra){
+      return {
+        t: base.t + extra.t,
+        o50: base.o50 + extra.o50, c50: base.c50 + extra.c50,
+        o75: base.o75 + extra.o75, c75: base.c75 + extra.c75,
+        o50p: pct(base.o50+extra.o50, base.t+extra.t),
+        c50p: pct(base.c50+extra.c50, base.t+extra.t),
+        o75p: pct(base.o75+extra.o75, base.t+extra.t),
+        c75p: pct(base.c75+extra.c75, base.t+extra.t)
+      };
+    }
+  } catch(e){}
+  return base;
+}
+
+function renderBacktest(){
+  let h=`<div class="card"><h3>1-Year Backtest Summary (All Markets)</h3>`;
+
+  let to50=0,tc50=0,to75=0,tc75=0,tt=0;
+  MARKETS.forEach(m=>{const s=getStats(m);to50+=s.o50;tc50+=s.c50;to75+=s.o75;tc75+=s.c75;tt+=s.t});
+
+  h+=`<div style="display:flex;flex-wrap:wrap;justify-content:center">`;
+  h+=`<div class="stat-box"><div class="val">${pct(to50,tt)}%</div><div class="lbl">OP Top50 Hit Rate</div></div>`;
+  h+=`<div class="stat-box"><div class="val">${pct(tc50,tt)}%</div><div class="lbl">CP Top50 Hit Rate</div></div>`;
+  h+=`<div class="stat-box"><div class="val">${pct(to75,tt)}%</div><div class="lbl">OP Top75 Hit Rate</div></div>`;
+  h+=`<div class="stat-box"><div class="val">${pct(tc75,tt)}%</div><div class="lbl">CP Top75 Hit Rate</div></div>`;
+  h+=`<div class="stat-box"><div class="val">${tt}</div><div class="lbl">Total Days</div></div>`;
+  h+=`<div class="stat-box"><div class="val">22.7%</div><div class="lbl">Base Rate Top50 (50/220)</div></div>`;
+  h+=`<div class="stat-box"><div class="val">34.1%</div><div class="lbl">Base Rate Top75 (75/220)</div></div>`;
+  h+=`</div>`;
+
+  h+=`<p style="margin-top:10px;color:#74b9ff">Daily avg across all markets: OP50=${pct(to50,tt)}% CP50=${pct(tc50,tt)}% | OP75=${pct(to75,tt)}% CP75=${pct(tc75,tt)}%</p>`;
+  h+=`<p style="color:#aaa">Improvement over random: OP50 +${(pct(to50,tt)-22.7).toFixed(1)}pp | CP50 +${(pct(tc50,tt)-22.7).toFixed(1)}pp | OP75 +${(pct(to75,tt)-34.1).toFixed(1)}pp | CP75 +${(pct(tc75,tt)-34.1).toFixed(1)}pp</p>`;
+  h+=`<p style="color:#aaa">220 valid pannas = 120 SP + 90 DP + 10 Triple</p>`;
+  h+=`</div>`;
+
+  h+=`<div class="card"><h3>Per Market Hit Rates</h3>`;
+  h+=`<div class="legend"><span><span class="dot" style="background:#6c5ce7"></span>OP50</span>`;
+  h+=`<span><span class="dot" style="background:#00b894"></span>CP50</span>`;
+  h+=`<span><span class="dot" style="background:#fd79a8"></span>OP75</span>`;
+  h+=`<span><span class="dot" style="background:#fdcb6e"></span>CP75</span>`;
+  h+=`<span style="color:#ff5252">--- 22.7% base rate (Top50)</span></div>`;
+
+  h+=`<table><tr><th>Market</th><th>Days</th><th>OP50%</th><th>CP50%</th><th>OP75%</th><th>CP75%</th><th>Chart</th></tr>`;
+  MARKETS.forEach(m=>{
+    const s=getStats(m);
+    const maxW=200;
+    h+=`<tr><td><b>${m}</b></td><td>${s.t}</td>`;
+    h+=`<td class="${s.o50p>22.7?'hit':'miss'}">${s.o50p}%</td>`;
+    h+=`<td class="${s.c50p>22.7?'hit':'miss'}">${s.c50p}%</td>`;
+    h+=`<td class="${s.o75p>34.1?'hit':'miss'}">${s.o75p}%</td>`;
+    h+=`<td class="${s.c75p>34.1?'hit':'miss'}">${s.c75p}%</td>`;
+    h+=`<td style="min-width:${maxW}px">`;
+    h+=`<div class="bar bar-op" style="width:${s.o50p/60*maxW}px" title="OP50: ${s.o50p}%"></div><br>`;
+    h+=`<div class="bar bar-cp" style="width:${s.c50p/60*maxW}px" title="CP50: ${s.c50p}%"></div><br>`;
+    h+=`<div class="bar bar-op75" style="width:${s.o75p/60*maxW}px" title="OP75: ${s.o75p}%"></div><br>`;
+    h+=`<div class="bar bar-cp75" style="width:${s.c75p/60*maxW}px" title="CP75: ${s.c75p}%"></div>`;
+    h+=`</td></tr>`;
+  });
+  h+=`</table></div>`;
+
+  return h;
+}
+
+function renderDayByDay(){
+  // Merge original bt + new bt entries
+  const dateMap={};
+  MARKETS.forEach(m=>{
+    getAllBt(m).forEach(r=>{
+      if(!dateMap[r.d])dateMap[r.d]={};
+      dateMap[r.d][m]=r;
+    });
+  });
+  const allDates=Object.keys(dateMap).sort().reverse();
+  const months=[...new Set(allDates.map(d=>d.slice(0,7)))].sort().reverse();
+
+  let h='<div class="card"><h3>Day-by-Day Backtest — All Markets</h3>';
+  h+='<p style="color:#74b9ff;margin-bottom:10px">Select a date to see all 14 markets hit/miss with actuals vs predicted Top 10</p>';
+  h+='<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">';
+
+  h+='<select id="dbdView" onchange="render()" style="min-width:140px">';
+  const selView=document.getElementById('dbdView');
+  const curView=selView?selView.value:'date';
+  h+=`<option value="date"${curView==='date'?' selected':''}>Single Date</option>`;
+  h+=`<option value="month"${curView==='month'?' selected':''}>Monthly Summary</option>`;
+  h+=`<option value="market"${curView==='market'?' selected':''}>Per Market</option>`;
+  h+='</select>';
+
+  h+='<select id="dbdMonth" onchange="dbdMonthChanged()" style="min-width:120px">';
+  const selMo=document.getElementById('dbdMonth');
+  const curMo=selMo?selMo.value:months[0];
+  months.forEach(mo=>h+=`<option value="${mo}"${mo===curMo?' selected':''}>${mo}</option>`);
+  h+='</select>';
+
+  const viewMode=curView||'date';
+
+  if(viewMode==='date'){
+    const monthDates=allDates.filter(d=>d.startsWith(curMo));
+    h+='<select id="dbdDate" onchange="render()" style="min-width:140px">';
+    const selDate=document.getElementById('dbdDate');
+    const curDate=selDate?selDate.value:(monthDates[0]||'');
+    const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    monthDates.forEach(dt=>{
+      const dayName=days[new Date(dt+'T12:00:00').getDay()];
+      h+=`<option value="${dt}"${dt===curDate?' selected':''}>${dt} (${dayName})</option>`;
+    });
+    h+='</select>';
+    h+='</div></div>';
+
+    const selD=curDate||monthDates[0];
+    if(!selD||!dateMap[selD])return h+'<div class="card"><p>No data for this date</p></div>';
+
+    const dayData=dateMap[selD];
+    const marketsToday=Object.keys(dayData).sort();
+    const dayName=days[new Date(selD+'T12:00:00').getDay()];
+
+    let dO50=0,dC50=0,dO75=0,dC75=0;
+    marketsToday.forEach(m=>{const r=dayData[m];dO50+=r.oh50?1:0;dC50+=r.ch50?1:0;dO75+=r.oh75?1:0;dC75+=r.ch75?1:0});
+
+    h+=`<div class="card"><h3>${selD} (${dayName}) — ${marketsToday.length} Markets</h3>`;
+    h+=`<div style="display:flex;flex-wrap:wrap;justify-content:center;margin-bottom:15px">`;
+    h+=`<div class="stat-box"><div class="val" style="color:#6c5ce7">${dO50}/${marketsToday.length}</div><div class="lbl">OP50 Hits</div></div>`;
+    h+=`<div class="stat-box"><div class="val" style="color:#00b894">${dC50}/${marketsToday.length}</div><div class="lbl">CP50 Hits</div></div>`;
+    h+=`<div class="stat-box"><div class="val" style="color:#fd79a8">${dO75}/${marketsToday.length}</div><div class="lbl">OP75 Hits</div></div>`;
+    h+=`<div class="stat-box"><div class="val" style="color:#fdcb6e">${dC75}/${marketsToday.length}</div><div class="lbl">CP75 Hits</div></div>`;
+    h+=`<div class="stat-box"><div class="val">${dO50+dC50}</div><div class="lbl">Total 50 Hits</div></div>`;
+    h+=`<div class="stat-box"><div class="val">${dO75+dC75}</div><div class="lbl">Total 75 Hits</div></div>`;
+    h+=`</div>`;
+
+    h+=`<table><tr><th>Market</th><th>Actual OP</th><th>Type</th><th>OP50</th><th>OP75</th><th>Actual CP</th><th>Type</th><th>CP50</th><th>CP75</th><th>Jodi</th><th>Predicted Top 10 OP</th><th>Predicted Top 10 CP</th></tr>`;
+    marketsToday.forEach(m=>{
+      const r=dayData[m];
+      const opType=pannaType(r.aop);
+      const cpType=pannaType(r.acp);
+      h+=`<tr>`;
+      h+=`<td><b>${m}</b></td>`;
+      h+=`<td><span class="panna-chip ${opType==='sp'?'sp-chip':opType==='dp'?'dp-chip':'tr-chip'}">${fmt(r.aop)}</span></td>`;
+      h+=`<td><small>${opType.toUpperCase()}</small></td>`;
+      h+=`<td class="${r.oh50?'hit':'miss'}" style="font-size:1.1em;text-align:center"><b>${r.oh50?'HIT':'X'}</b></td>`;
+      h+=`<td class="${r.oh75?'hit':'miss'}" style="text-align:center">${r.oh75?'HIT':'X'}</td>`;
+      h+=`<td><span class="panna-chip ${cpType==='sp'?'sp-chip':cpType==='dp'?'dp-chip':'tr-chip'}">${fmt(r.acp)}</span></td>`;
+      h+=`<td><small>${cpType.toUpperCase()}</small></td>`;
+      h+=`<td class="${r.ch50?'hit':'miss'}" style="font-size:1.1em;text-align:center"><b>${r.ch50?'HIT':'X'}</b></td>`;
+      h+=`<td class="${r.ch75?'hit':'miss'}" style="text-align:center">${r.ch75?'HIT':'X'}</td>`;
+      h+=`<td>${r.ajd}</td>`;
+      h+=`<td style="font-size:0.7em">${(r.ot10||[]).map(p=>{
+        return r.aop==p?'<b class="hit">'+fmt(p)+'</b>':fmt(p)
+      }).join(', ')}</td>`;
+      h+=`<td style="font-size:0.7em">${(r.ct10||[]).map(p=>{
+        return r.acp==p?'<b class="hit">'+fmt(p)+'</b>':fmt(p)
+      }).join(', ')}</td>`;
+      h+=`</tr>`;
+    });
+    h+=`</table></div>`;
+
+  } else if(viewMode==='month'){
+    h+='</div></div>';
+
+    const monthDates=allDates.filter(d=>d.startsWith(curMo)).reverse();
+    const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+    let mO50=0,mC50=0,mO75=0,mC75=0,mTotal=0;
+    monthDates.forEach(dt=>{
+      const dd=dateMap[dt];
+      Object.keys(dd).forEach(m=>{
+        const r=dd[m];mO50+=r.oh50?1:0;mC50+=r.ch50?1:0;mO75+=r.oh75?1:0;mC75+=r.ch75?1:0;mTotal++;
+      });
+    });
+
+    h+=`<div class="card"><h3>${curMo} — Monthly Summary</h3>`;
+    h+=`<div style="display:flex;flex-wrap:wrap;justify-content:center;margin-bottom:15px">`;
+    h+=`<div class="stat-box"><div class="val">${monthDates.length}</div><div class="lbl">Days</div></div>`;
+    h+=`<div class="stat-box"><div class="val">${mTotal}</div><div class="lbl">Market-Days</div></div>`;
+    h+=`<div class="stat-box"><div class="val" style="color:#6c5ce7">${mO50} (${pct(mO50,mTotal)}%)</div><div class="lbl">OP50 Hits</div></div>`;
+    h+=`<div class="stat-box"><div class="val" style="color:#00b894">${mC50} (${pct(mC50,mTotal)}%)</div><div class="lbl">CP50 Hits</div></div>`;
+    h+=`<div class="stat-box"><div class="val" style="color:#fd79a8">${mO75} (${pct(mO75,mTotal)}%)</div><div class="lbl">OP75 Hits</div></div>`;
+    h+=`<div class="stat-box"><div class="val" style="color:#fdcb6e">${mC75} (${pct(mC75,mTotal)}%)</div><div class="lbl">CP75 Hits</div></div>`;
+    h+=`</div>`;
+
+    h+=`<table><tr><th>Date</th><th>Day</th><th>Markets</th><th style="color:#6c5ce7">OP50 Hits</th><th style="color:#00b894">CP50 Hits</th><th style="color:#fd79a8">OP75 Hits</th><th style="color:#fdcb6e">CP75 Hits</th><th>Total 50</th><th>Total 75</th><th>Details</th></tr>`;
+    monthDates.forEach(dt=>{
+      const dd=dateMap[dt];
+      const ms=Object.keys(dd);
+      let dO50=0,dC50=0,dO75=0,dC75=0;
+      const hitMarkets50=[];
+      ms.forEach(m=>{
+        const r=dd[m];
+        if(r.oh50){dO50++;hitMarkets50.push(m+':OP')}
+        if(r.ch50){dC50++;hitMarkets50.push(m+':CP')}
+        if(r.oh75)dO75++;
+        if(r.ch75)dC75++;
+      });
+      const dayName=days[new Date(dt+'T12:00:00').getDay()];
+      const total50=dO50+dC50;
+      const total75=dO75+dC75;
+      const rowColor=total50>=8?'background:#1b3a1b':total50>=5?'background:#1a2a1a':'';
+      h+=`<tr style="${rowColor}">`;
+      h+=`<td><b>${dt}</b></td><td>${dayName}</td><td>${ms.length}</td>`;
+      h+=`<td class="${dO50>3?'hit':''}" style="text-align:center"><b>${dO50}</b>/${ms.length}</td>`;
+      h+=`<td class="${dC50>3?'hit':''}" style="text-align:center"><b>${dC50}</b>/${ms.length}</td>`;
+      h+=`<td style="text-align:center">${dO75}/${ms.length}</td>`;
+      h+=`<td style="text-align:center">${dC75}/${ms.length}</td>`;
+      h+=`<td style="text-align:center;font-weight:bold;color:${total50>=8?'#00e676':total50>=5?'#a5d6a7':'#aaa'}">${total50}</td>`;
+      h+=`<td style="text-align:center">${total75}</td>`;
+      h+=`<td style="font-size:0.7em">${hitMarkets50.join(', ')}</td>`;
+      h+=`</tr>`;
+    });
+    h+=`</table></div>`;
+
+  } else {
+    h+='<select id="dbdMarket" onchange="render()" style="min-width:150px">';
+    const selMk=document.getElementById('dbdMarket');
+    const curMk=selMk?selMk.value:MARKETS[0];
+    MARKETS.forEach(m=>h+=`<option value="${m}"${m===curMk?' selected':''}>${m}</option>`);
+    h+='</select>';
+    h+='</div></div>';
+
+    const mk=curMk||MARKETS[0];
+    const monthBt=getAllBt(mk).filter(r=>r.d.startsWith(curMo));
+    const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+    const fo50=monthBt.filter(r=>r.oh50).length;
+    const fc50=monthBt.filter(r=>r.ch50).length;
+    const fo75=monthBt.filter(r=>r.oh75).length;
+    const fc75=monthBt.filter(r=>r.ch75).length;
+
+    h+=`<div class="card"><h3>${mk} — ${curMo} (${monthBt.length} days)</h3>`;
+    h+=`<p>OP50: ${fo50}/${monthBt.length} = <span class="hit">${pct(fo50,monthBt.length)}%</span> | CP50: ${fc50}/${monthBt.length} = <span class="hit">${pct(fc50,monthBt.length)}%</span> | OP75: ${fo75}/${monthBt.length} = ${pct(fo75,monthBt.length)}% | CP75: ${fc75}/${monthBt.length} = ${pct(fc75,monthBt.length)}%</p>`;
+    h+=`<table><tr><th>Date</th><th>Day</th><th>Actual OP</th><th>Actual CP</th><th>Jodi</th><th>OP50</th><th>CP50</th><th>OP75</th><th>CP75</th><th>Top 10 OP</th><th>Top 10 CP</th></tr>`;
+    monthBt.forEach(r=>{
+      const wd = typeof r.wd === 'number' ? r.wd : new Date(r.d+'T12:00:00').getDay();
+      h+=`<tr><td>${r.d}</td><td>${days[wd]}</td>`;
+      h+=`<td><span class="panna-chip ${pannaType(r.aop)==='sp'?'sp-chip':'dp-chip'}">${fmt(r.aop)}</span></td>`;
+      h+=`<td><span class="panna-chip ${pannaType(r.acp)==='sp'?'sp-chip':'dp-chip'}">${fmt(r.acp)}</span></td>`;
+      h+=`<td>${r.ajd}</td>`;
+      h+=`<td class="${r.oh50?'hit':'miss'}">${r.oh50?'HIT':'X'}</td>`;
+      h+=`<td class="${r.ch50?'hit':'miss'}">${r.ch50?'HIT':'X'}</td>`;
+      h+=`<td class="${r.oh75?'hit':'miss'}">${r.oh75?'HIT':'X'}</td>`;
+      h+=`<td class="${r.ch75?'hit':'miss'}">${r.ch75?'HIT':'X'}</td>`;
+      h+=`<td style="font-size:0.7em">${(r.ot10||[]).map(p=>r.aop==p?'<b class="hit">'+fmt(p)+'</b>':fmt(p)).join(', ')}</td>`;
+      h+=`<td style="font-size:0.7em">${(r.ct10||[]).map(p=>r.acp==p?'<b class="hit">'+fmt(p)+'</b>':fmt(p)).join(', ')}</td>`;
+      h+=`</tr>`;
+    });
+    h+=`</table></div>`;
+  }
+
+  return h;
+}
+
+function dbdMonthChanged(){
+  const selDate=document.getElementById('dbdDate');
+  if(selDate)selDate.value='';
+  render();
+}
+
+// DATA INPUT
+function renderDataInput(){
+  let h=`<div class="card"><h3>Data Input — Add Daily Results</h3>`;
+  if(supabaseReady){
+    h+=`<p style="color:#00e676;margin-bottom:5px">&#9679; Connected to Supabase — data syncs across all devices</p>`;
+  } else {
+    h+=`<p style="color:#fdcb6e;margin-bottom:5px">&#9679; Local mode — data stored in this browser only. Configure Supabase for multi-device sync.</p>`;
+  }
+  h+=`<p style="color:#74b9ff;margin-bottom:10px">Add new draw results daily. After adding ALL markets for a day, click "Recalculate" to update backtest, day-by-day, and next-day predictions.</p>`;
+  h+=`<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:15px">`;
+  h+=`<select id="diMarket" style="min-width:150px">`;
+  MARKETS.forEach(m=>h+=`<option value="${m}">${m}</option>`);
+  h+=`</select>`;
+  h+=`<input type="date" id="diDate">`;
+  h+=`<input type="text" id="diOP" placeholder="Open Panna" style="width:120px">`;
+  h+=`<input type="text" id="diCP" placeholder="Close Panna" style="width:120px">`;
+  h+=`<input type="text" id="diJD" placeholder="Jodi" style="width:80px">`;
+  h+=`<button onclick="addNewData()">Add</button>`;
+  h+=`</div>`;
+
+  h+=`<div class="card" style="background:#111"><h3>Bulk Input (All Markets at Once)</h3>`;
+  h+=`<p style="color:#aaa;font-size:0.85em;margin-bottom:8px">Date is shared. Enter OP, CP, Jodi for each market. Leave blank to skip a market.</p>`;
+  h+=`<div style="margin-bottom:10px"><label>Date: </label><input type="date" id="bulkDate"></div>`;
+  h+=`<div style="max-height:400px;overflow-y:auto">`;
+  h+=`<table><tr><th>Market</th><th>Open Panna</th><th>Close Panna</th><th>Jodi</th></tr>`;
+  MARKETS.forEach(m=>{
+    h+=`<tr><td><b>${m}</b></td>`;
+    h+=`<td><input type="text" id="bulk_op_${m}" placeholder="OP" style="width:80px"></td>`;
+    h+=`<td><input type="text" id="bulk_cp_${m}" placeholder="CP" style="width:80px"></td>`;
+    h+=`<td><input type="text" id="bulk_jd_${m}" placeholder="JD" style="width:60px"></td></tr>`;
+  });
+  h+=`</table></div>`;
+  h+=`<button onclick="addBulkData()" style="margin-top:10px">Add All Markets</button>`;
+  h+=`</div>`;
+
+  h+=`<div style="margin:15px 0;display:flex;gap:10px;flex-wrap:wrap">`;
+  h+=`<button onclick="recalcAll()" style="background:#e17055;font-size:1.1em;padding:10px 25px">Recalculate All Predictions</button>`;
+  h+=`<button onclick="downloadAllData()" style="background:#00b894">Download CSV</button>`;
+  h+=`<button onclick="clearAllData()" style="background:#d63031">Clear Added Data</button>`;
+  h+=`</div>`;
+
+  h+=`<div id="recalcStatus"></div>`;
+  h+=`<div id="diTable"></div></div>`;
+
+  setTimeout(()=>{ showAllNewData(); },100);
+
+  return h;
+}
+
+async function addNewData(){
+  const m=document.getElementById('diMarket').value;
+  const d=document.getElementById('diDate').value;
+  const op=parseInt(document.getElementById('diOP').value);
+  const cp=parseInt(document.getElementById('diCP').value);
+  const jd=document.getElementById('diJD').value;
+  if(!d||isNaN(op)||isNaN(cp)){alert('Fill date, OP and CP');return}
+
+  try{
+    await saveNewEntry(m, {date:d, op:normalize(op), cp:normalize(cp), jd:jd?parseInt(jd):null});
+    document.getElementById('diOP').value='';
+    document.getElementById('diCP').value='';
+    document.getElementById('diJD').value='';
+    showAllNewData();
+    showStatus('recalcStatus', `Added ${d} data for ${m}. Click "Recalculate" when all markets for the day are entered.`, 'info');
+  }catch(e){alert('Error: '+e.message)}
+}
+
+async function addBulkData(){
+  const d=document.getElementById('bulkDate').value;
+  if(!d){alert('Select a date first');return}
+  let count=0;
+  const promises = [];
+  MARKETS.forEach(m=>{
+    const opEl=document.getElementById('bulk_op_'+m);
+    const cpEl=document.getElementById('bulk_cp_'+m);
+    const jdEl=document.getElementById('bulk_jd_'+m);
+    const op=parseInt(opEl.value);
+    const cp=parseInt(cpEl.value);
+    if(isNaN(op)||isNaN(cp)) return;
+
+    promises.push(saveNewEntry(m, {date:d, op:normalize(op), cp:normalize(cp), jd:jdEl.value?parseInt(jdEl.value):null}));
+    opEl.value='';cpEl.value='';jdEl.value='';
+    count++;
+  });
+  await Promise.all(promises);
+  showAllNewData();
+  showStatus('recalcStatus', `Added data for ${count} markets on ${d}. Click "Recalculate" to update everything.`, 'info');
+}
+
+function recalcAll(){
+  showStatus('recalcStatus', 'Recalculating predictions for all markets... This may take 30-60 seconds.', 'info');
+
+  setTimeout(()=>{
+    let success=0, failed=0;
+    MARKETS.forEach(m=>{
+      try{
+        const result = recalcPredictions(m);
+        if(result){
+          // Store next-day predictions
+          localStorage.setItem('pannaRecalc_'+m, JSON.stringify({
+            date: result.date, lastDate: result.lastDate,
+            op10: result.op10, op50: result.op50, op75: result.op75,
+            cp10: result.cp10, cp50: result.cp50, cp75: result.cp75
+          }));
+
+          // Store new backtest entries
+          if(result.newBtEntries && result.newBtEntries.length > 0){
+            localStorage.setItem('pannaNewBt_'+m, JSON.stringify(result.newBtEntries));
+            localStorage.setItem('pannaNewStats_'+m, JSON.stringify({
+              t: result.newBtEntries.length,
+              o50: result.newO50, c50: result.newC50,
+              o75: result.newO75, c75: result.newC75
+            }));
+          }
+
+          // Update in-memory
+          D[m].next = {
+            date: result.date, op10: result.op10, op50: result.op50, op75: result.op75,
+            cp10: result.cp10, cp50: result.cp50, cp75: result.cp75
+          };
+          D[m].last_date = result.lastDate;
+          success++;
+        }
+      }catch(e){
+        console.error('Recalc failed for '+m, e);
+        failed++;
+      }
+    });
+
+    showStatus('recalcStatus',
+      `Recalculated ${success} markets successfully${failed?' ('+failed+' failed)':''}. All tabs are now updated with new data!`,
+      'ok');
+
+    if(currentTab==='predictions') render();
+  }, 100);
+}
+
+function showAllNewData(){
+  const el=document.getElementById('diTable');
+  if(!el) return;
+
+  let allData=[];
+  MARKETS.forEach(m=>{
+    const data = getNewData(m);
+    data.forEach(r=>allData.push({...r, market:m}));
+  });
+
+  allData.sort((a,b)=>b.date.localeCompare(a.date)||a.market.localeCompare(b.market));
+
+  if(!allData.length){el.innerHTML='<p style="color:#888;margin-top:10px">No new data added yet. Use the form above to add daily results.</p>';return}
+
+  let h=`<h3 style="margin-top:15px;color:#a29bfe">Added Data (${allData.length} entries)</h3>`;
+  h+=`<table><tr><th>Date</th><th>Market</th><th>OP</th><th>CP</th><th>Jodi</th><th>Del</th></tr>`;
+  allData.forEach((r,i)=>{
+    h+=`<tr><td>${r.date}</td><td><b>${r.market}</b></td>`;
+    h+=`<td>${fmt(r.op)}</td><td>${fmt(r.cp)}</td><td>${r.jd||'-'}</td>`;
+    h+=`<td><button onclick="removeNewEntry('${r.market}','${r.date}')" style="background:#d63031;padding:2px 8px">X</button></td></tr>`;
+  });
+  h+=`</table>`;
+  el.innerHTML=h;
+}
+
+async function removeNewEntry(market, date){
+  await removeEntry(market, date);
+  showAllNewData();
+}
+
+function downloadAllData(){
+  let allData=[];
+  MARKETS.forEach(m=>{
+    const data = getNewData(m);
+    data.forEach(r=>allData.push({market:m,...r}));
+  });
+  if(!allData.length){alert('No data to download');return}
+  let csv='Market,Date,OP,CP,Jodi\n';
+  allData.forEach(r=>csv+=`${r.market},${r.date},${r.op},${r.cp},${r.jd||''}\n`);
+  const blob=new Blob([csv],{type:'text/csv'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='panna_new_data.csv';
+  a.click();
+}
+
+async function clearAllData(){
+  if(!confirm('Clear ALL added data and recalculated predictions?'))return;
+  await clearAllEntries();
+  showAllNewData();
+  showStatus('recalcStatus', 'All added data and recalculated predictions cleared.', 'info');
+}
+
+function showStatus(elId, msg, type){
+  const el=document.getElementById(elId);
+  if(el) el.innerHTML=`<div class="status-msg status-${type}">${msg}</div>`;
+}
+
+// Initialize Supabase and load data
+initSupabase();
+loadFromSupabase().then(() => {
+  render();
+  // Show connection status
+  if(supabaseReady){
+    console.log('Dashboard running with Supabase — data syncs across devices');
+  } else {
+    console.log('Dashboard running with localStorage — data is local to this browser only');
+  }
+});
+</script>
+</body>
+</html>
